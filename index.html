@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wed Kniss - Swap DZD / DIR</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.min.js"></script>
+
+  <style>
+    body {
+      background:#111;
+      color:#fff;
+      font-family:Arial;
+      padding:20px;
+      text-align:center;
+    }
+    h1 { color:#ffb300; }
+    .card {
+      background:#1c1c1c;
+      padding:20px;
+      border-radius:14px;
+      max-width:420px;
+      margin:auto;
+      box-shadow:0 0 14px #000;
+    }
+    input,button {
+      width:100%;
+      padding:12px;
+      margin:10px 0;
+      border-radius:10px;
+      border:none;
+      font-size:16px;
+    }
+    button {
+      background:#ffb300;
+      color:#000;
+      font-weight:bold;
+      cursor:pointer;
+    }
+    .swap-btn {
+      display:flex;
+      justify-content:space-between;
+      gap:10px;
+    }
+    .swap-btn button {
+      flex:1;
+    }
+    pre {
+      background:#000;
+      padding:10px;
+      border-radius:10px;
+      height:150px;
+      overflow:auto;
+      text-align:left;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Wed Kniss – Swap DZD / DIR</h1>
+
+  <div class="card">
+
+    <button onclick="connectWallet()">🔗 Connecter MetaMask</button>
+    <p id="addressDisplay"></p>
+
+    <h3>Réserves du Pool</h3>
+    <p id="reserves">–</p>
+
+    <input id="amount" placeholder="Montant à échanger" />
+
+    <div class="swap-btn">
+      <button onclick="swapDZDToDIR()">DZD → DIR</button>
+      <button onclick="swapDIRToDZD()">DIR → DZD</button>
+    </div>
+
+    <button onclick="approveTokens()">🔓 Approve DZD + DIR</button>
+
+    <h3>Résultat</h3>
+    <p id="result"></p>
+
+    <h3>Logs</h3>
+    <pre id="log"></pre>
+
+  </div>
+
+<script>
+const AMM = "0xf444fe7b14578e977b7c2a891ceab5209da0e024";
+
+const ABI = [
+  "function swap(uint amountIn, address tokenIn) external",
+  "function reserve0() view returns(uint)",
+  "function reserve1() view returns(uint)",
+  "function token0() view returns(address)",
+  "function token1() view returns(address)"
+];
+
+const ERC20 = [
+  "function approve(address spender, uint amount) external returns(bool)",
+  "function decimals() view returns(uint8)",
+  "function symbol() view returns(string)"
+];
+
+let provider, signer, amm;
+let token0, token1;
+let dec0, dec1;
+let sym0, sym1;
+
+function log(t){ document.getElementById("log").textContent += t+"\n"; }
+
+async function connectWallet(){
+  await window.ethereum.request({ method:"eth_requestAccounts" });
+
+  provider = new ethers.providers.Web3Provider(window.ethereum);
+  signer = provider.getSigner();
+  amm = new ethers.Contract(AMM, ABI, signer);
+
+  document.getElementById("addressDisplay").innerText =
+    "Connecté : " + await signer.getAddress();
+
+  await loadTokens();
+  await loadReserves();
+}
+
+async function loadTokens(){
+  token0 = await amm.token0();
+  token1 = await amm.token1();
+
+  const T0 = new ethers.Contract(token0, ERC20, signer);
+  const T1 = new ethers.Contract(token1, ERC20, signer);
+
+  dec0 = await T0.decimals();
+  dec1 = await T1.decimals();
+
+  // On force les noms simples :
+  sym0 = "DZD"; // Dinar Numérique
+  sym1 = "DIR"; // Dirham Numérique
+
+  log("Tokens chargés : " + sym0 + " & " + sym1);
+}
+
+async function loadReserves(){
+  const r0 = await amm.reserve0();
+  const r1 = await amm.reserve1();
+
+  const f0 = ethers.utils.formatUnits(r0, dec0);
+  const f1 = ethers.utils.formatUnits(r1, dec1);
+
+  document.getElementById("reserves").innerText =
+    `${sym0}: ${f0}\n${sym1}: ${f1}`;
+}
+
+async function approveTokens(){
+  const A0 = new ethers.Contract(token0, ERC20, signer);
+  const A1 = new ethers.Contract(token1, ERC20, signer);
+
+  await A0.approve(AMM, ethers.constants.MaxUint256);
+  await A1.approve(AMM, ethers.constants.MaxUint256);
+
+  log("Approve OK pour DZD + DIR");
+}
+
+function getAmount(){
+  const v = document.getElementById("amount").value;
+  if (!v) { alert("Montant obligatoire"); return null; }
+  return v;
+}
+
+async function swapDZDToDIR(){
+  const v = getAmount(); if (!v) return;
+  const amountWei = ethers.utils.parseUnits(v, dec0);
+  const tx = await amm.swap(amountWei, token0);
+  document.getElementById("result").innerText = "Transaction envoyée : " + tx.hash;
+  log("Swap DZD → DIR");
+}
+
+async function swapDIRToDZD(){
+  const v = getAmount(); if (!v) return;
+  const amountWei = ethers.utils.parseUnits(v, dec1);
+  const tx = await amm.swap(amountWei, token1);
+  document.getElementById("result").innerText = "Transaction envoyée : " + tx.hash;
+  log("Swap DIR → DZD");
+}
+</script>
+
+</body>
+</html>
+
